@@ -20,11 +20,11 @@ export function LedPanel({ active }: { active: boolean[] }) {
               transition={{ duration: 1.4, repeat: on ? Infinity : 0 }}
               className="relative h-6 w-6 rounded-full border"
               style={{
-                borderColor: on ? "#00F5D4" : "rgba(255,255,255,0.1)",
+                borderColor: on ? "#FFC857" : "rgba(255,255,255,0.1)",
                 background: on
-                  ? "radial-gradient(circle at 30% 30%, #4FFFE0, #00F5D4 70%)"
+                  ? "radial-gradient(circle at 30% 30%, #FFE29A, #FFC857 70%)"
                   : "radial-gradient(circle at 30% 30%, #222, #0a0a0a)",
-                boxShadow: on ? "0 0 14px #00F5D4, 0 0 2px #fff inset" : "inset 0 0 4px rgba(0,0,0,0.8)",
+                boxShadow: on ? "0 0 14px #FFC857, 0 0 2px #fff inset" : "inset 0 0 4px rgba(0,0,0,0.8)",
               }}
             />
             <span className="text-[10px] text-muted-foreground">L{i + 1}</span>
