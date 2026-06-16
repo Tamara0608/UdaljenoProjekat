@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 export function SettingsPage() {
   const [name, setName] = useState("Admin Korisnik");
+  const [editingName, setEditingName] = useState(false);
   const [email, setEmail] = useState("admin@noiselab.rs");
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -43,6 +44,16 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
+      <style>{`
+        input:-webkit-autofill,
+        input:-webkit-autofill:hover,
+        input:-webkit-autofill:focus {
+          -webkit-box-shadow: 0 0 0 1000px rgba(0,0,0,0.4) inset !important;
+          -webkit-text-fill-color: #ffffff !important;
+          caret-color: #ffffff;
+          transition: background-color 5000s ease-in-out 0s;
+        }
+      `}</style>
       <PageHeader
         eyebrow="Profil · Sigurnost"
         title="Podešavanja"
@@ -65,30 +76,48 @@ export function SettingsPage() {
               <div className="text-xs text-muted-foreground">Administrator sistema</div>
             </div>
           </div>
-          <Field label="Ime i prezime">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="bg-transparent outline-none w-full py-2 text-sm"
-            />
-          </Field>
+          <div className="mb-3">
+            <span className="text-xs text-muted-foreground">Ime i prezime</span>
+            <div className="mt-1 flex items-center gap-2 px-3 rounded-xl bg-black/40 border border-white/10 focus-within:border-[color:var(--neon)] transition">
+              <input
+                value={name}
+                autoComplete="off"
+                readOnly={!editingName}
+                onChange={(e) => setName(e.target.value)}
+                className={`bg-transparent outline-none w-full py-2 text-sm ${!editingName ? "cursor-default text-muted-foreground" : ""}`}
+              />
+              {editingName ? (
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => {
+                  setEditingName(true);
+                  setTimeout(() => {
+                  const input = document.querySelector('input[autocomplete="off"]') as HTMLInputElement;
+                  if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+                }, 10);
+                }}
+                  className="shrink-0 px-3 h-7 rounded-lg bg-[color:var(--neon)] text-black font-semibold text-xs neon-glow"
+                >
+                  Sačuvaj
+                </motion.button>
+              ) : (
+                <span
+                  onClick={() => setEditingName(true)}
+                  className="shrink-0 text-xs text-muted-foreground cursor-pointer hover:text-[color:var(--neon)] transition px-1"
+                >
+                  Izmeni
+                </span>
+              )}
+            </div>
+          </div>
           <Field label="Email adresa" icon={<Mail className="h-4 w-4" />}>
             <input
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="bg-transparent outline-none w-full py-2 text-sm"
+              readOnly
+              className="bg-transparent outline-none w-full py-2 text-sm text-muted-foreground cursor-default"
             />
           </Field>
-          <div className="flex justify-end mt-4">
-            <motion.button
-              whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={saveProfile}
-              className="px-4 h-9 rounded-xl bg-[color:var(--neon)] text-black font-semibold text-sm flex items-center gap-2 neon-glow"
-            >
-              <Save className="h-3.5 w-3.5" /> Sačuvaj profil
-            </motion.button>
-          </div>
         </GlassCard>
 
         <GlassCard>
@@ -101,6 +130,7 @@ export function SettingsPage() {
             <input
               type="password"
               value={currentPw}
+              autoComplete="new-password"
               onChange={(e) => setCurrentPw(e.target.value)}
               placeholder="••••••••"
               className="bg-transparent outline-none w-full py-2 text-sm"
@@ -110,6 +140,7 @@ export function SettingsPage() {
             <input
               type="password"
               value={newPw}
+              autoComplete="new-password"
               onChange={(e) => setNewPw(e.target.value)}
               placeholder="Minimum 8 karaktera"
               className="bg-transparent outline-none w-full py-2 text-sm"
@@ -119,6 +150,7 @@ export function SettingsPage() {
             <input
               type="password"
               value={confirmPw}
+              autoComplete="new-password"
               onChange={(e) => setConfirmPw(e.target.value)}
               placeholder="Ponovite novu lozinku"
               className="bg-transparent outline-none w-full py-2 text-sm"

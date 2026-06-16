@@ -1,8 +1,40 @@
 import { motion } from "framer-motion";
 import { categoryFor } from "@/lib/noise";
 
-export function CategoryCard({ value }: { value: number }) {
-  const c = categoryFor(value);
+type Thresholds = {
+  veoma_tiho:   [number, number];
+  tiho:         [number, number];
+  umereno:      [number, number];
+  glasno:       [number, number];
+  veoma_glasno: [number, number];
+  kriticno:     [number, number];
+} | null;
+
+function categoryFromThresholds(value: number, thresholds: Thresholds) {
+  if (!thresholds) return categoryFor(value);
+
+  const levels = [
+    { key: "veoma_tiho",   label: "Veoma tiho",   hex: "#00F5D4" },
+    { key: "tiho",         label: "Tiho",          hex: "#00FF99" },
+    { key: "umereno",      label: "Umereno",       hex: "#7FE7C4" },
+    { key: "glasno",       label: "Glasno",        hex: "#FFC857" },
+    { key: "veoma_glasno", label: "Veoma glasno",  hex: "#FF4D6D" },
+    { key: "kriticno",     label: "Kritično",      hex: "#FF0000" },
+  ] as const;
+
+  for (const l of levels) {
+    const [min, max] = thresholds[l.key];
+    if (value >= min && value < max) {
+      return { label: l.label, hex: l.hex, min, max };
+    }
+  }
+  // Iznad svega — kritično
+  const [min, max] = thresholds.kriticno;
+  return { label: "Kritično", hex: "#FF0000", min, max };
+}
+
+export function CategoryCard({ value, thresholds = null }: { value: number; thresholds?: Thresholds }) {
+  const c = categoryFromThresholds(value, thresholds);
   return (
     <motion.div
       layout

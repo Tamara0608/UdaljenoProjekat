@@ -22,7 +22,7 @@ _LEVEL_META: list[tuple[str, str]] = [
     ("Glasno",       "#FFC857"),
     ("Veoma glasno", "#FF4D6D"),
     ("Kritično",     "#FF0000"),
-    ("Kritično",     "#FF0000"),  # level 6 also maps to critical
+    ("Kritično",     "#FF0000"),
 ]
 
 
@@ -110,13 +110,14 @@ async def get_stats(
     from_dt: Optional[datetime],
     to_dt: Optional[datetime],
     device_id: Optional[str],
+    critical_threshold: float = 100.0,
 ) -> StatsOut:
     stmt = select(
         func.avg(NoiseReading.db_value).label("avg_db"),
         func.max(NoiseReading.db_value).label("max_db"),
         func.min(NoiseReading.db_value).label("min_db"),
         func.count().label("total_samples"),
-        func.count().filter(NoiseReading.db_value >= 100).label("critical_samples"),
+        func.count().filter(NoiseReading.db_value >= critical_threshold).label("critical_samples"),
     )
     if from_dt:
         stmt = stmt.where(NoiseReading.time >= from_dt)
@@ -128,7 +129,6 @@ async def get_stats(
     result = await db.execute(stmt)
     row = result.mappings().one()
 
-    # last reading
     last_stmt = (
         select(NoiseReading.db_value)
         .order_by(NoiseReading.time.desc())
@@ -149,7 +149,7 @@ async def get_stats(
     )
 
 
-# ── Histogram ─────────────────────────────────────────────────────────────────
+# ── Histogram — čita pragove iz baze ─────────────────────────────────────────
 
 async def get_histogram(
     db: AsyncSession,
@@ -157,23 +157,54 @@ async def get_histogram(
     to_dt: Optional[datetime],
     device_id: Optional[str],
 ) -> list[HistogramBucket]:
-    stmt = select(NoiseReading.level, func.count().label("cnt"))
-    if from_dt:
-        stmt = stmt.where(NoiseReading.time >= from_dt)
-    if to_dt:
-        stmt = stmt.where(NoiseReading.time <= to_dt)
-    if device_id:
-        stmt = stmt.where(NoiseReading.device_id == device_id)
-    stmt = stmt.group_by(NoiseReading.level).order_by(NoiseReading.level)
-
-    result = await db.execute(stmt)
-    rows = result.all()
-    counts: dict[int, int] = {r.level: r.cnt for r in rows}
-
-    return [
-        HistogramBucket(category=name, count=counts.get(i, 0), color_hex=color)
-        for i, (name, color) in enumerate(_LEVEL_META[:6])
+    # Učitaj trenutne pragove iz baze
+    _DEFAULTS = {
+        "veoma_tiho":   (0,   30),
+        "tiho":         (30,  50),
+        "umereno":      (50,  65),
+        "glasno":       (65,  80),
+        "veoma_glasno": (80,  100),
+        "kriticno":     (100, 140),
+    }
+    _KEY_META = [
+        ("veoma_tiho",   "Veoma tiho",   "#00F5D4"),
+        ("tiho",         "Tiho",         "#00FF99"),
+        ("umereno",      "Umereno",      "#7FE7C4"),
+        ("glasno",       "Glasno",       "#FFC857"),
+        ("veoma_glasno", "Veoma glasno", "#FF4D6D"),
+        ("kriticno",     "Kritično",     "#FF0000"),
     ]
+
+    thresh_dict: dict[str, tuple[int, int]] = dict(_DEFAULTS)
+    try:
+        thresh_result = await db.execute(
+            text("SELECT key, min_db, max_db FROM thresholds ORDER BY min_db")
+        )
+        for row in thresh_result.fetchall():
+            thresh_dict[row.key] = (row.min_db, row.max_db)
+    except Exception:
+        pass  # koristi defaulte
+
+    buckets = []
+    for key, name, color in _KEY_META:
+        min_db, max_db = thresh_dict.get(key, _DEFAULTS[key])
+
+        stmt = select(func.count()).where(
+            NoiseReading.db_value >= min_db,
+            NoiseReading.db_value < max_db,
+        )
+        if from_dt:
+            stmt = stmt.where(NoiseReading.time >= from_dt)
+        if to_dt:
+            stmt = stmt.where(NoiseReading.time <= to_dt)
+        if device_id:
+            stmt = stmt.where(NoiseReading.device_id == device_id)
+
+        result = await db.execute(stmt)
+        count = result.scalar() or 0
+        buckets.append(HistogramBucket(category=name, count=count, color_hex=color))
+
+    return buckets
 
 
 # ── Alerts ────────────────────────────────────────────────────────────────────

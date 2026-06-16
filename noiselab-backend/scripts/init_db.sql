@@ -28,6 +28,23 @@ CREATE TABLE IF NOT EXISTS devices (
     active        BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+-- ── NOVA TABELA: pragovi buke ─────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS thresholds (
+    key    VARCHAR(32) PRIMARY KEY,
+    min_db INTEGER NOT NULL,
+    max_db INTEGER NOT NULL
+);
+
+-- Default vrijednosti (INSERT OR IGNORE — ne briše postojeće)
+INSERT INTO thresholds (key, min_db, max_db) VALUES
+    ('veoma_tiho',   0,   30),
+    ('tiho',         30,  50),
+    ('umereno',      50,  65),
+    ('glasno',       65,  80),
+    ('veoma_glasno', 80,  100),
+    ('kriticno',     100, 140)
+ON CONFLICT (key) DO NOTHING;
+
 -- View: per-minute aggregates
 CREATE OR REPLACE VIEW noise_per_minute AS
 SELECT
@@ -68,7 +85,7 @@ SELECT
 FROM noise_readings
 GROUP BY date_trunc('day', time), device_id;
 
--- Index for time-range queries
+-- Indexes
 CREATE INDEX IF NOT EXISTS idx_readings_time       ON noise_readings (time DESC);
 CREATE INDEX IF NOT EXISTS idx_readings_device     ON noise_readings (device_id, time DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_device_time  ON noise_alerts   (device_id, time DESC);

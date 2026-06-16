@@ -20,6 +20,16 @@ export function DeviceControlPage() {
         setLeds(s.leds);
         setBuzzerManual(s.buzzer_manual);
         setBuzzerAuto(s.buzzer_auto);
+        // Učitaj pragove iz bekanda (koji ih čita iz baze)
+        if (s.thresholds) {
+          const keys = ["veoma_tiho", "tiho", "umereno", "glasno", "veoma_glasno", "kriticno"];
+          setThresholds((prev) =>
+            prev.map((cat, i) => {
+              const t = s.thresholds[keys[i]];
+              return t ? { ...cat, min: t[0], max: t[1] } : cat;
+            })
+          );
+        }
       })
       .catch(() => {});
   }, []);
@@ -47,6 +57,24 @@ export function DeviceControlPage() {
       toast.success("Pragovi sačuvani", { description: "Podešavanja sinhronizovana sa uređajem." });
     } catch {
       toast.error("Greška pri čuvanju pragova");
+    }
+  };
+
+  const toggleManualLedMode = async () => {
+    const next = !manualLedMode;
+    setManualLedMode(next);
+    if (!next) {
+      setLeds([false, false, false, false, false, false]);
+      for (let i = 1; i <= 6; i++) {
+        fetch(`http://localhost:8000/api/actuators/led/${i}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: false }),
+        }).catch(() => {});
+      }
+      toast("Manuelni mod isključen — LED-ovi resetovani");
+    } else {
+      toast("Manuelni mod aktivan");
     }
   };
 
@@ -179,7 +207,7 @@ export function DeviceControlPage() {
             <label className="flex items-center gap-2 cursor-pointer">
               <span className="text-xs text-muted-foreground">Manuelni mod</span>
               <button
-                onClick={() => setManualLedMode((v) => !v)}
+                onClick={toggleManualLedMode}
                 className="relative h-6 w-11 rounded-full transition flex-shrink-0"
                 style={{
                   background: manualLedMode ? "#FFC857" : "rgba(255,255,255,0.1)",
@@ -232,7 +260,6 @@ export function DeviceControlPage() {
         <GlassCard>
           <CardTitle>Buzzer kontrola</CardTitle>
           <div className="space-y-4 mt-2">
-            {/* Auto mode */}
             <div className="flex items-center justify-between p-4 rounded-xl bg-black/30 border border-white/5">
               <div>
                 <div className="text-sm font-medium">Automatski mod</div>
@@ -255,7 +282,6 @@ export function DeviceControlPage() {
               </button>
             </div>
 
-            {/* Manual control */}
             <div className="flex items-center justify-between p-4 rounded-xl bg-black/30 border border-white/5">
               <div>
                 <div className="text-sm font-medium">Ručno upravljanje</div>

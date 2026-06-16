@@ -1,12 +1,14 @@
 from datetime import datetime, timezone
 from typing import Optional
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
 
 from app import crud
-from app.database import get_db
+from app.database import get_db, AsyncSessionLocal
 from app.schemas import (
     AggregatedBucket,
     AlertOut,
@@ -17,7 +19,89 @@ from app.schemas import (
 )
 from app.ws_manager import manager
 
-app = FastAPI(title="NoiseLab API", version="1.0.0")
+# ── Default thresholds ────────────────────────────────────────────────────────
+
+DEFAULT_THRESHOLDS = {
+    "veoma_tiho":   [0,   30],
+    "tiho":         [30,  50],
+    "umereno":      [50,  65],
+    "glasno":       [65,  80],
+    "veoma_glasno": [80,  100],
+    "kriticno":     [100, 140],
+}
+
+# ── Actuator state ────────────────────────────────────────────────────────────
+
+actuator_state: dict = {
+    "leds": [False] * 6,
+    "buzzer_manual": False,
+    "buzzer_auto": True,
+    "thresholds": dict(DEFAULT_THRESHOLDS),
+}
+
+# Lozinka se čuva u bazi kao bcrypt hash
+import bcrypt as _bcrypt
+
+async def _get_password_hash() -> str | None:
+    async with AsyncSessionLocal() as db:
+        try:
+            result = await db.execute(text("SELECT password_hash FROM admin_users WHERE username = 'admin'"))
+            row = result.fetchone()
+            return row[0] if row else None
+        except Exception:
+            return None
+
+async def _set_password_hash(new_hash: str) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            text("INSERT INTO admin_users (username, password_hash) VALUES ('admin', :h) ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash"),
+            {"h": new_hash}
+        )
+        await db.commit()
+
+
+# ── Load thresholds from DB on startup ────────────────────────────────────────
+
+async def load_thresholds_from_db():
+    async with AsyncSessionLocal() as db:
+        try:
+            result = await db.execute(text("SELECT key, min_db, max_db FROM thresholds"))
+            rows = result.fetchall()
+            if rows:
+                for row in rows:
+                    actuator_state["thresholds"][row.key] = [row.min_db, row.max_db]
+        except Exception:
+            # Tabela možda ne postoji još — koristimo default
+            pass
+
+
+async def save_thresholds_to_db(thresholds: dict):
+    async with AsyncSessionLocal() as db:
+        try:
+            for key, val in thresholds.items():
+                await db.execute(
+                    text("""
+                        INSERT INTO thresholds (key, min_db, max_db)
+                        VALUES (:key, :min_db, :max_db)
+                        ON CONFLICT (key) DO UPDATE
+                        SET min_db = EXCLUDED.min_db,
+                            max_db = EXCLUDED.max_db
+                    """),
+                    {"key": key, "min_db": val[0], "max_db": val[1]},
+                )
+            await db.commit()
+        except Exception as e:
+            await db.rollback()
+            raise e
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await load_thresholds_from_db()
+    yield
+
+
+app = FastAPI(title="NoiseLab API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -33,32 +117,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ── Actuator state (in-memory; ESP32 polls GET /api/actuators/state) ──────────
-
-actuator_state: dict = {
-    "leds": [False] * 6,
-    "buzzer_manual": False,
-    "buzzer_auto": True,
-    "thresholds": {
-        "veoma_tiho":   [0,   30],
-        "tiho":         [30,  50],
-        "umereno":      [50,  65],
-        "glasno":       [65,  80],
-        "veoma_glasno": [80,  100],
-        "kriticno":     [100, 140],
-    },
-}
-
-_auth_state: dict = {"password": "admin123"}
-
 
 def db_to_level(db: float, thresholds: dict) -> int:
-    if db < thresholds["tiho"][0]:         return 0
-    if db < thresholds["umereno"][0]:      return 1
-    if db < thresholds["glasno"][0]:       return 2
-    if db < thresholds["veoma_glasno"][0]: return 3
-    if db < thresholds["kriticno"][0]:     return 4
-    return 5
+    if db < thresholds["veoma_tiho"][1]: return 0
+    if db < thresholds["tiho"][1]:       return 1
+    if db < thresholds["umereno"][1]:    return 2
+    if db < thresholds["glasno"][1]:     return 3
+    if db < thresholds["veoma_glasno"][1]: return 4
+    if db < thresholds["kriticno"][1]:   return 5
+    return 6
 
 
 class BuzzerIn(BaseModel):
@@ -87,7 +154,6 @@ class ChangePasswordIn(BaseModel):
 
 @app.get("/health")
 async def health(db: AsyncSession = Depends(get_db)):
-    from sqlalchemy import text
     await db.execute(text("SELECT 1"))
     return {
         "status": "ok",
@@ -125,7 +191,15 @@ async def create_reading(
         "buzzer_should_fire": buzzer_should_fire,
     })
 
-    return reading
+    return ReadingOut(
+        id=reading.id,
+        time=reading.time,
+        raw=reading.raw,
+        level=calculated_level,
+        db_value=reading.db_value,
+        device_id=reading.device_id,
+        buzzer_should_fire=buzzer_should_fire,
+    )
 
 
 @app.get("/api/readings", response_model=list[ReadingOut])
@@ -159,7 +233,8 @@ async def stats(
     device_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
-    return await crud.get_stats(db, from_dt, to_dt, device_id)
+    critical_threshold = float(actuator_state["thresholds"]["kriticno"][0])
+    return await crud.get_stats(db, from_dt, to_dt, device_id, critical_threshold)
 
 
 # ── Histogram ─────────────────────────────────────────────────────────────────
@@ -227,6 +302,8 @@ async def set_led(led_id: int, body: LedIn):
 @app.post("/api/actuators/thresholds")
 async def set_thresholds(body: ThresholdsIn):
     actuator_state["thresholds"] = body.model_dump()
+    # Sačuvaj u bazu da preživi restart
+    await save_thresholds_to_db(actuator_state["thresholds"])
     await manager.broadcast({"type": "thresholds", "thresholds": actuator_state["thresholds"]})
     return actuator_state
 
@@ -235,11 +312,17 @@ async def set_thresholds(body: ThresholdsIn):
 
 @app.post("/api/auth/change-password")
 async def change_password(body: ChangePasswordIn):
-    if body.current != _auth_state["password"]:
-        raise HTTPException(status_code=400, detail="Pogrešna trenutna lozinka")
     if len(body.new) < 8:
         raise HTTPException(status_code=400, detail="Nova lozinka mora imati minimum 8 karaktera")
-    _auth_state["password"] = body.new
+    stored_hash = await _get_password_hash()
+    if stored_hash:
+        if not _bcrypt.checkpw(body.current.encode(), stored_hash.encode()):
+            raise HTTPException(status_code=400, detail="Pogrešna trenutna lozinka")
+    else:
+        if body.current != "admin123":
+            raise HTTPException(status_code=400, detail="Pogrešna trenutna lozinka")
+    new_hash = _bcrypt.hashpw(body.new.encode(), _bcrypt.gensalt(12)).decode()
+    await _set_password_hash(new_hash)
     return {"ok": True}
 
 

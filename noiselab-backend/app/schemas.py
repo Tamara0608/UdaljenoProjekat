@@ -19,6 +19,7 @@ class ReadingOut(BaseModel):
     level: int
     db_value: float
     device_id: str
+    buzzer_should_fire: bool = False
 
     model_config = {"from_attributes": True}
 

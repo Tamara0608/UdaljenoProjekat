@@ -12,7 +12,7 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianG
 import { toast } from "sonner";
 import { useNoiseWebSocket } from "@/hooks/useNoiseWebSocket";
 
-const LED_COUNT_FOR_LEVEL = [0, 2, 3, 4, 5, 6];
+const LED_COUNT_FOR_LEVEL = [0, 1, 2, 3, 4, 5, 6];
 const BUZZER_FREQ = [0, 200, 700, 1200, 1700, 2200];
 
 export function DashboardPage() {
@@ -20,10 +20,19 @@ export function DashboardPage() {
   const latest = series.length > 0 ? series[series.length - 1] : null;
   const value = latest?.value ?? 0;
   const [leds, setLeds] = useState<boolean[]>([false, false, false, false, false, false]);
+  const [thresholds, setThresholds] = useState(null);
+
+  // Učitaj pragove iz bekanda pri startu
+  useEffect(() => {
+    fetch("http://localhost:8000/api/actuators/state")
+      .then((r) => r.json())
+      .then((s) => { if (s.thresholds) setThresholds(s.thresholds); })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!latest) return;
-    const litCount = LED_COUNT_FOR_LEVEL[Math.min(latest.level, 5)] ?? 0;
+    const litCount = LED_COUNT_FOR_LEVEL[Math.min(latest.level, 6)] ?? 0;
     setLeds(Array.from({ length: 6 }).map((_, i) => i < litCount));
     if (value > 100) {
       const k = `crit-${Math.floor(Date.now() / 5000)}`;
@@ -80,7 +89,7 @@ export function DashboardPage() {
               <span>Senzor KY-037 · uzorkovanje 500ms</span>
             </div>
           </GlassCard>
-          <CategoryCard value={value} />
+          <CategoryCard value={value} thresholds={thresholds} />
         </div>
       </div>
 
