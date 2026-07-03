@@ -6,6 +6,7 @@ export type NoisePoint = {
   level: number;
   raw: number;
   buzzer_should_fire?: boolean;
+  buzzer_manual?: boolean;
 };
 
 export function useNoiseWebSocket(maxPoints = 60) {
@@ -33,6 +34,7 @@ export function useNoiseWebSocket(maxPoints = 60) {
             level: msg.level,
             raw: msg.raw,
             buzzer_should_fire: msg.buzzer_should_fire,
+            buzzer_manual: msg.buzzer_manual,
           };
           const next = [...prev, point];
           return next.length > maxPoints ? next.slice(-maxPoints) : next;

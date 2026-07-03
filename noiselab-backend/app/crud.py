@@ -21,8 +21,8 @@ _LEVEL_META: list[tuple[str, str]] = [
     ("Umereno",      "#7FE7C4"),
     ("Glasno",       "#FFC857"),
     ("Veoma glasno", "#FF4D6D"),
-    ("Kritično",     "#FF0000"),
-    ("Kritično",     "#FF0000"),
+    ("Kriticno",     "#FF0000"),
+    ("Kriticno",     "#FF0000"),
 ]
 
 
@@ -172,7 +172,7 @@ async def get_histogram(
         ("umereno",      "Umereno",      "#7FE7C4"),
         ("glasno",       "Glasno",       "#FFC857"),
         ("veoma_glasno", "Veoma glasno", "#FF4D6D"),
-        ("kriticno",     "Kritično",     "#FF0000"),
+        ("kriticno",     "Kriticno",     "#FF0000"),
     ]
 
     thresh_dict: dict[str, tuple[int, int]] = dict(_DEFAULTS)

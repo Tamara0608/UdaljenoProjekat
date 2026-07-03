@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { Camera, Maximize2, Image as ImageIcon, CircleDot } from "lucide-react";
 import { toast } from "sonner";
 
-const CAMERA_IP = "192.168.212.13:8080";
+const CAMERA_IP = "192.168.1.69:8080";
 const STREAM_URL = `http://${CAMERA_IP}/video`;
 const SNAPSHOT_URL = `http://${CAMERA_IP}/shot.jpg`;
 
@@ -16,6 +16,17 @@ export function CameraPanel({ heightClass = "h-[460px]" }: { heightClass?: strin
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // MJPEG stream-ovi često ne triggeruju onLoad pouzdano u browseru —
+  // slika se prikazuje, ali loading indikator ostaje zaglavljen. Ako
+  // stream ne javi error u kratkom roku, pretpostavljamo da radi i
+  // gasimo loading prikaz.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      setLoading((prev) => (streamError ? prev : false));
+    }, 1500);
+    return () => clearTimeout(timeout);
+  }, [streamError]);
 
   return (
     <div className={`relative w-full ${heightClass} rounded-2xl overflow-hidden glass-strong scan-line`}>

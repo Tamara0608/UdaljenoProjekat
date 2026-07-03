@@ -13,7 +13,7 @@ export const CATEGORIES: NoiseCategory[] = [
   { label: "Umereno", shortLabel: "Umereno", min: 50, max: 65, color: "#7FE7C4", hex: "#7FE7C4" },
   { label: "Glasno", shortLabel: "Glasno", min: 65, max: 80, color: "var(--warning)", hex: "#FFC857" },
   { label: "Veoma glasno", shortLabel: "Veoma glasno", min: 80, max: 100, color: "var(--danger)", hex: "#FF4D6D" },
-  { label: "Kritično", shortLabel: "Kritično", min: 100, max: 140, color: "var(--critical)", hex: "#FF0000" },
+  { label: "Kriticno", shortLabel: "Kriticno", min: 100, max: 140, color: "var(--critical)", hex: "#FF0000" },
 ];
 
 export function categoryFor(db: number): NoiseCategory {

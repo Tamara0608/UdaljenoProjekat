@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity, LayoutDashboard, LineChart, SlidersHorizontal,
-  FileText, Settings, LogOut, Bell, Search, Menu, ChevronLeft, Wifi
+  FileText, Settings, LogOut, Menu, ChevronLeft, Wifi
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -18,8 +18,16 @@ const nav = [
 export function AppShell() {
   const [open, setOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [wifiSsid, setWifiSsid] = useState<string>("");
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    fetch("http://localhost:8000/api/actuators/state")
+      .then((r) => r.json())
+      .then((s) => { if (s.wifi_ssid) setWifiSsid(s.wifi_ssid); })
+      .catch(() => {});
+  }, []);
 
   const logout = () => {
     toast("Odjava uspešna", { description: "Vidimo se uskoro." });
@@ -35,7 +43,7 @@ export function AppShell() {
         transition={{ type: "spring", stiffness: 220, damping: 26 }}
         className="hidden md:flex flex-col sticky top-0 h-screen border-r border-white/5 bg-[color:var(--surface)]/80 backdrop-blur-xl z-30"
       >
-        <SidebarContent open={open} pathname={location.pathname} onLogout={logout} />
+        <SidebarContent open={open} pathname={location.pathname} onLogout={logout} wifiSsid={wifiSsid} />
         <button
           onClick={() => setOpen((v) => !v)}
           className="absolute -right-3 top-20 h-7 w-7 rounded-full bg-[color:var(--surface-2)] border border-white/10 flex items-center justify-center hover:border-[color:var(--neon)] transition"
@@ -58,15 +66,22 @@ export function AppShell() {
               transition={{ type: "spring", stiffness: 260, damping: 28 }}
               className="fixed left-0 top-0 h-screen w-[260px] z-50 md:hidden bg-[color:var(--surface)] border-r border-white/5"
             >
-              <SidebarContent open={true} pathname={location.pathname} onLogout={() => { setMobileOpen(false); logout(); }} onNavigate={() => setMobileOpen(false)} />
+              <SidebarContent open={true} pathname={location.pathname} onLogout={() => { setMobileOpen(false); logout(); }} onNavigate={() => setMobileOpen(false)} wifiSsid={wifiSsid} />
             </motion.aside>
           </>
         )}
       </AnimatePresence>
 
+      {/* Mobile menu button */}
+      <button
+        onClick={() => setMobileOpen(true)}
+        className="fixed top-3 left-3 z-20 md:hidden p-2 rounded-lg bg-[color:var(--surface)]/90 backdrop-blur border border-white/10 hover:border-[color:var(--neon)]/40 transition"
+      >
+        <Menu className="h-5 w-5" />
+      </button>
+
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        <TopBar onMenuClick={() => setMobileOpen(true)} />
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <AnimatePresence mode="wait">
             <motion.div
@@ -86,8 +101,8 @@ export function AppShell() {
 }
 
 function SidebarContent({
-  open, pathname, onLogout, onNavigate,
-}: { open: boolean; pathname: string; onLogout: () => void; onNavigate?: () => void }) {
+  open, pathname, onLogout, onNavigate, wifiSsid,
+}: { open: boolean; pathname: string; onLogout: () => void; onNavigate?: () => void; wifiSsid?: string }) {
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-3 px-4 h-16 border-b border-white/5">
@@ -147,6 +162,7 @@ function SidebarContent({
             <div className="text-xs">
               <div className="text-foreground">ESP32 povezan</div>
               <div className="text-muted-foreground">Signal: -52 dBm</div>
+              {wifiSsid && <div className="text-muted-foreground">WiFi: {wifiSsid}</div>}
             </div>
           </div>
         )}
@@ -162,38 +178,3 @@ function SidebarContent({
   );
 }
 
-function TopBar({ onMenuClick }: { onMenuClick: () => void }) {
-  return (
-    <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 lg:px-8 flex items-center gap-3 border-b border-white/5 bg-[color:var(--background)]/70 backdrop-blur-xl">
-      <button onClick={onMenuClick} className="md:hidden p-2 rounded-lg hover:bg-white/5">
-        <Menu className="h-5 w-5" />
-      </button>
-      <div className="flex-1 max-w-md hidden sm:flex items-center gap-2 px-3 h-10 rounded-xl bg-black/30 border border-white/5 focus-within:border-[color:var(--neon)]/40 transition">
-        <Search className="h-4 w-4 text-muted-foreground" />
-        <input className="flex-1 bg-transparent outline-none text-sm" placeholder="Pretraži uređaje, događaje, izveštaje..." />
-        <kbd className="hidden md:inline text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-muted-foreground">⌘K</kbd>
-      </div>
-      <div className="flex-1 sm:hidden" />
-      <div className="flex items-center gap-2">
-        <StatusPill color="var(--success)" label="Sistem aktivan" />
-        <button className="relative p-2 rounded-lg hover:bg-white/5">
-          <Bell className="h-5 w-5" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[color:var(--neon)] animate-pulse" />
-        </button>
-        <div className="h-9 w-9 rounded-full neon-border flex items-center justify-center bg-black/40 text-xs font-semibold">AD</div>
-      </div>
-    </header>
-  );
-}
-
-function StatusPill({ color, label }: { color: string; label: string }) {
-  return (
-    <div className="hidden md:flex items-center gap-2 px-3 h-9 rounded-full bg-black/30 border border-white/5 text-xs">
-      <span className="relative flex h-2 w-2">
-        <span className="absolute inset-0 rounded-full animate-ping" style={{ background: color, opacity: 0.6 }} />
-        <span className="relative h-2 w-2 rounded-full" style={{ background: color }} />
-      </span>
-      <span className="text-muted-foreground">{label}</span>
-    </div>
-  );
-}

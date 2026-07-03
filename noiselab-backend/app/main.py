@@ -37,9 +37,11 @@ actuator_state: dict = {
     "buzzer_manual": False,
     "buzzer_auto": True,
     "thresholds": dict(DEFAULT_THRESHOLDS),
+    "wifi_ssid": "",
+    "last_level": 0,
+    "manual_led_mode": False,  # ESP32 čita ovo da zna da ugasi auto lampice
 }
 
-# Lozinka se čuva u bazi kao bcrypt hash
 import bcrypt as _bcrypt
 
 async def _get_password_hash() -> str | None:
@@ -60,8 +62,6 @@ async def _set_password_hash(new_hash: str) -> None:
         await db.commit()
 
 
-# ── Load thresholds from DB on startup ────────────────────────────────────────
-
 async def load_thresholds_from_db():
     async with AsyncSessionLocal() as db:
         try:
@@ -71,7 +71,6 @@ async def load_thresholds_from_db():
                 for row in rows:
                     actuator_state["thresholds"][row.key] = [row.min_db, row.max_db]
         except Exception:
-            # Tabela možda ne postoji još — koristimo default
             pass
 
 
@@ -105,36 +104,30 @@ app = FastAPI(title="NoiseLab API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://localhost:8080",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:8080",
-    ],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
 def db_to_level(db: float, thresholds: dict) -> int:
-    if db < thresholds["veoma_tiho"][1]: return 0
-    if db < thresholds["tiho"][1]:       return 1
-    if db < thresholds["umereno"][1]:    return 2
-    if db < thresholds["glasno"][1]:     return 3
-    if db < thresholds["veoma_glasno"][1]: return 4
-    if db < thresholds["kriticno"][1]:   return 5
+    if db < thresholds["veoma_tiho"][1]: return 1
+    if db < thresholds["tiho"][1]:       return 2
+    if db < thresholds["umereno"][1]:    return 3
+    if db < thresholds["glasno"][1]:     return 4
+    if db < thresholds["veoma_glasno"][1]: return 5
     return 6
 
 
 class BuzzerIn(BaseModel):
     active: bool
 
-
 class LedIn(BaseModel):
     active: bool
 
+class ManualLedModeIn(BaseModel):
+    active: bool
 
 class ThresholdsIn(BaseModel):
     veoma_tiho:   list[int]
@@ -144,6 +137,8 @@ class ThresholdsIn(BaseModel):
     veoma_glasno: list[int]
     kriticno:     list[int]
 
+class WifiIn(BaseModel):
+    ssid: str
 
 class ChangePasswordIn(BaseModel):
     current: str
@@ -170,6 +165,7 @@ async def create_reading(
     db: AsyncSession = Depends(get_db),
 ):
     calculated_level = db_to_level(body.db_value, actuator_state["thresholds"])
+    actuator_state["last_level"] = calculated_level
     corrected = body.model_copy(update={"level": calculated_level})
     reading = await crud.insert_reading(db, corrected)
 
@@ -189,6 +185,7 @@ async def create_reading(
         "db_value": reading.db_value,
         "device_id": reading.device_id,
         "buzzer_should_fire": buzzer_should_fire,
+        "buzzer_manual": actuator_state["buzzer_manual"],
     })
 
     return ReadingOut(
@@ -299,13 +296,24 @@ async def set_led(led_id: int, body: LedIn):
     return actuator_state
 
 
+@app.post("/api/actuators/manual_led_mode")
+async def set_manual_led_mode(body: ManualLedModeIn):
+    actuator_state["manual_led_mode"] = body.active
+    return actuator_state
+
+
 @app.post("/api/actuators/thresholds")
 async def set_thresholds(body: ThresholdsIn):
     actuator_state["thresholds"] = body.model_dump()
-    # Sačuvaj u bazu da preživi restart
     await save_thresholds_to_db(actuator_state["thresholds"])
     await manager.broadcast({"type": "thresholds", "thresholds": actuator_state["thresholds"]})
     return actuator_state
+
+
+@app.post("/api/device/wifi")
+async def set_wifi(body: WifiIn):
+    actuator_state["wifi_ssid"] = body.ssid
+    return {"ok": True}
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────────

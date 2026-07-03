@@ -32,8 +32,12 @@ export function DashboardPage() {
 
   useEffect(() => {
     if (!latest) return;
-    const litCount = LED_COUNT_FOR_LEVEL[Math.min(latest.level, 6)] ?? 0;
-    setLeds(Array.from({ length: 6 }).map((_, i) => i < litCount));
+    if (!latest.buzzer_manual) {
+      const litCount = LED_COUNT_FOR_LEVEL[Math.min(latest.level, 6)] ?? 0;
+      setLeds(Array.from({ length: 6 }).map((_, i) => i < litCount));
+    } else {
+      setLeds([false, false, false, false, false, false]);
+    }
     if (value > 100) {
       const k = `crit-${Math.floor(Date.now() / 5000)}`;
       toast.warning("Kritičan nivo buke detektovan", {
@@ -49,7 +53,6 @@ export function DashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="LAB-01 · Daljinski monitoring"
         title="Kontrolna tabla"
         description="Pregled svih ključnih parametara laboratorije u realnom vremenu — kamera, buka, aktuatori i ambijent."
         right={

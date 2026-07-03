@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Lightbulb, Power, Save, Send } from "lucide-react";
+import { Lightbulb, Power, Save } from "lucide-react";
 import { GlassCard, CardTitle } from "@/components/ui/GlassCard";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { CATEGORIES } from "@/lib/noise";
@@ -20,7 +20,6 @@ export function DeviceControlPage() {
         setLeds(s.leds);
         setBuzzerManual(s.buzzer_manual);
         setBuzzerAuto(s.buzzer_auto);
-        // Učitaj pragove iz bekanda (koji ih čita iz baze)
         if (s.thresholds) {
           const keys = ["veoma_tiho", "tiho", "umereno", "glasno", "veoma_glasno", "kriticno"];
           setThresholds((prev) =>
@@ -60,22 +59,44 @@ export function DeviceControlPage() {
     }
   };
 
+  // Gasi svih 6 LED-ova na bekendu i u state-u
+  const resetAllLeds = () => {
+    setLeds([false, false, false, false, false, false]);
+    for (let i = 1; i <= 6; i++) {
+      fetch(`http://localhost:8000/api/actuators/led/${i}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: false }),
+      }).catch(() => {});
+    }
+  };
+
+  // Isključuje buzzer na bekendu i u state-u
+  const turnOffBuzzer = async () => {
+    try {
+      await fetch("http://localhost:8000/api/actuators/buzzer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: false }),
+      });
+      setBuzzerManual(false);
+    } catch {}
+  };
+
   const toggleManualLedMode = async () => {
     const next = !manualLedMode;
     setManualLedMode(next);
-    if (!next) {
-      setLeds([false, false, false, false, false, false]);
-      for (let i = 1; i <= 6; i++) {
-        fetch(`http://localhost:8000/api/actuators/led/${i}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ active: false }),
-        }).catch(() => {});
-      }
-      toast("Manuelni mod isključen — LED-ovi resetovani");
-    } else {
-      toast("Manuelni mod aktivan");
-    }
+    resetAllLeds();
+    // Obavijesti bekend o promjeni moda — ESP32 čita ovo polje
+    // da zna da treba ugasiti automatske lampice čak i kad su sve LED false
+    try {
+      await fetch("http://localhost:8000/api/actuators/manual_led_mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: next }),
+      });
+    } catch {}
+    toast(next ? "Manuelni mod aktivan" : "Automatski mod uključen — LED-ovi resetovani");
   };
 
   const toggleLed = async (i: number) => {
@@ -105,6 +126,19 @@ export function DeviceControlPage() {
       });
       if (!res.ok) throw new Error();
       setBuzzerManual(next);
+
+      // Kad se uključi ručni buzzer — isključi automatski mod
+      if (next) {
+        try {
+          await fetch("http://localhost:8000/api/actuators/buzzer_auto", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ active: false }),
+          });
+          setBuzzerAuto(false);
+        } catch {}
+      }
+
       toast(next ? "Buzzer ručno uključen" : "Buzzer isključen");
     } catch {
       toast.error("Greška pri upravljanju buzzerom");
@@ -121,6 +155,8 @@ export function DeviceControlPage() {
       });
       if (!res.ok) throw new Error();
       setBuzzerAuto(next);
+      // U oba slučaja (uključivanje i isključivanje) — isključi ručni buzzer
+      await turnOffBuzzer();
       toast(next ? "Automatski mod uključen" : "Automatski mod isključen");
     } catch {
       toast.error("Greška pri upravljanju automatskim modom");
@@ -133,18 +169,6 @@ export function DeviceControlPage() {
         eyebrow="ESP32 · Aktuatori · Konfiguracija"
         title="Upravljanje uređajem"
         description="Daljinska konfiguracija pragova, LED indikatora i buzzera. Komande se šalju u realnom vremenu."
-        right={
-          <button
-            onClick={() =>
-              toast.success("Komanda uspešno poslata", {
-                description: "Sva podešavanja sinhronizovana sa uređajem.",
-              })
-            }
-            className="px-4 h-10 rounded-xl bg-[color:var(--neon)] text-black font-semibold text-sm flex items-center gap-2 neon-glow hover:brightness-110 transition"
-          >
-            <Send className="h-4 w-4" /> Pošalji sve komande
-          </button>
-        }
       />
 
       <GlassCard>
@@ -208,14 +232,14 @@ export function DeviceControlPage() {
               <span className="text-xs text-muted-foreground">Manuelni mod</span>
               <button
                 onClick={toggleManualLedMode}
-                className="relative h-6 w-11 rounded-full transition flex-shrink-0"
+                className="relative h-6 w-11 rounded-full transition-all flex-shrink-0"
                 style={{
-                  background: manualLedMode ? "#FFC857" : "rgba(255,255,255,0.1)",
-                  boxShadow: manualLedMode ? "0 0 12px #FFC857" : "none",
+                  background: manualLedMode ? "var(--neon)" : "rgba(255,255,255,0.1)",
+                  boxShadow: manualLedMode ? "0 0 12px var(--neon)" : "none",
                 }}
               >
                 <span
-                  className="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform"
+                  className="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform duration-200"
                   style={{ transform: manualLedMode ? "translateX(1.25rem)" : "translateX(0.125rem)" }}
                 />
               </button>

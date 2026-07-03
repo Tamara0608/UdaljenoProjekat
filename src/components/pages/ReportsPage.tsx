@@ -12,8 +12,6 @@ const OPTIONS = [
   "Minimalna buka",
   "Prosecna buka",
   "Histogram",
-  "Kriticna zona",
-  "Statistika uredjaja",
 ];
 
 function getDateRange(range: "daily" | "weekly" | "monthly") {
@@ -119,10 +117,6 @@ export function ReportsPage() {
       if (selected.includes("Prosecna buka"))
         statsItems.push(["Prosecna buka", stats.avg_db != null ? `${Math.round(stats.avg_db)} dB` : "N/A"]);
       statsItems.push(["Poslednje ocitavanje", stats.last_db != null ? `${stats.last_db.toFixed(1)} dB` : "N/A"]);
-      if (selected.includes("Kriticna zona"))
-        statsItems.push(["Kriticnih dogadjaja", `${stats.critical_samples ?? 0}`]);
-      if (selected.includes("Statistika uredjaja"))
-        statsItems.push(["Ukupno uzoraka", `${stats.total_samples ?? 0}`]);
 
       if (statsItems.length > 0) {
         doc.setFont("helvetica", "bold");
